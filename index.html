@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>オリジナル・カードゲーム</title>
+    <style>
+        body { background-color: #2c3e50; color: white; font-family: sans-serif; text-align: center; }
+        .card-area { display: flex; justify-content: center; gap: 10px; margin: 20px; }
+        .card { width: 80px; height: 120px; background: white; color: black; border-radius: 8px; 
+                line-height: 120px; font-size: 24px; font-weight: bold; border: 2px solid #333; }
+        .hidden { background: #7f8c8d; color: #7f8c8d; }
+        .controls { margin-top: 20px; }
+        button { padding: 10px 20px; font-size: 16px; cursor: pointer; margin: 5px; border-radius: 5px; border: none; }
+        .btn-bet { background: #e67e22; color: white; }
+        .btn-call { background: #27ae60; color: white; }
+        .btn-fold { background: #c0392b; color: white; }
+        #log { background: rgba(0,0,0,0.5); padding: 15px; width: 80%; margin: 20px auto; text-align: left; height: 150px; overflow-y: auto; border: 1px solid #7f8c8d; }
+        .status { font-size: 1.2em; color: #f1c40f; }
+    </style>
+</head>
+<body>
+    <h1>Original Card Battle</h1>
+    <div class="status">
+        持金: <span id="my-money">10000</span>円 | 
+        場代（ポット）: <span id="pot">0</span>円
+    </div>
+    
+    <div id="player-area">
+        <h3>あなたの手札</h3>
+        <div class="card-area" id="my-cards"></div>
+        <div id="my-hand-name">-</div>
+    </div>
+
+    <hr>
+
+    <div id="opponent-area">
+        <h3>相手の手札</h3>
+        <div class="card-area" id="cpu-cards"></div>
+        <div id="cpu-hand-name">???</div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-bet" onclick="action('bet')">賭ける (+500)</button>
+        <button class="btn-call" onclick="action('call')">コール (勝負!)</button>
+        <button class="btn-fold" onclick="action('fold')">降りる (フォールド)</button>
+    </div>
+
+    <div id="log"></div>
+
+    <script>
+        let deck = [];
+        let myHand = [];
+        let cpuHand = [];
+        let myMoney = 10000;
+        let pot = 0;
+        let isGameOver = false;
+
+        const YAKU_ORDER = {
+            "10-10": 100, "9-9": 99, "8-8": 98, "7-7": 97, "6-6": 96, "5-5": 95, "4-4": 94, "3-3": 93, "2-2": 92, "1-1": 91,
+            "1-2": 90, "10-4": 89, "10-1": 88, "9-1": 87, "5-7": 86, "3-8": 85, "4-1": 84, "4-6": 83
+        };
+
+        function initDeck() {
+            deck = [];
+            for(let i=1; i<=10; i++) { deck.push(i, i); }
+            deck.sort(() => Math.random() - 0.5);
+        }
+
+        function getHandInfo(hand) {
+            let h = [...hand].sort((a, b) => b - a);
+            let key = h[0] + "-" + h[1];
+            let score = YAKU_ORDER[key];
+            let name = key;
+
+            if (score) {
+                if (h[0] === h[1]) name = "ゾロ目 (" + h[0] + ")";
+                if (key === "10-10") name = "【最強】ジュンジュン";
+                if (key === "1-2") name = "憲兵";
+            } else {
+                score = (h[0] + h[1]) % 10;
+                name = score === 0 ? "ブタ (0)" : "点数: " + score;
+            }
+            return { score, name, key };
+        }
+
+        function startNewGame() {
+            initDeck();
+            myHand = [deck.pop(), deck.pop()];
+            cpuHand = [deck.pop(), deck.pop()];
+            pot = 200; // 参加費
+            myMoney -= 100;
+            updateUI(true);
+            addLog("ゲーム開始。参加費100円を払いました。");
+        }
+
+        function updateUI(hideCPU) {
+            const myArea = document.getElementById('my-cards');
+            myArea.innerHTML = myHand.map(v => `<div class="card">${v}</div>`).join('');
+            document.getElementById('my-hand-name').innerText = getHandInfo(myHand).name;
+
+            const cpuArea = document.getElementById('cpu-cards');
+            if (hideCPU) {
+                cpuArea.innerHTML = `<div class="card hidden">?</div><div class="card hidden">?</div>`;
+                document.getElementById('cpu-hand-name').innerText = "???";
+            } else {
+                cpuArea.innerHTML = cpuHand.map(v => `<div class="card">${v}</div>`).join('');
+                document.getElementById('cpu-hand-name').innerText = getHandInfo(cpuHand).name;
+            }
+
+            document.getElementById('my-money').innerText = myMoney;
+            document.getElementById('pot').innerText = pot;
+        }
+
+        function action(type) {
+            if (type === 'bet') {
+                myMoney -= 500;
+                pot += 1000; // 相手も同額出す想定
+                addLog("500円ベットしました。");
+                updateUI(true);
+            } else if (type === 'call') {
+                resolveGame();
+            } else if (type === 'fold') {
+                addLog("降りました。場の金は没収です。");
+                startNewGame();
+            }
+        }
+
+        function resolveGame() {
+            let my = getHandInfo(myHand);
+            let cpu = getHandInfo(cpuHand);
+            updateUI(false);
+
+            if (my.score > cpu.score) {
+                let win = pot;
+                if (my.key === "10-10") {
+                    win += 1000;
+                    addLog("ジュンジュン達成！ボーナス1000円！");
+                }
+                myMoney += win;
+                addLog(`勝利！ ${win}円獲得。(${my.name} vs ${cpu.name})`);
+                pot = 0;
+            } else if (my.score < cpu.score) {
+                addLog(`敗北... (${my.name} vs ${cpu.name})`);
+                pot = 0;
+            } else {
+                addLog("引き分け！キャリーオーバーします。");
+            }
+            setTimeout(() => { if(confirm("次のゲームへ？")) startNewGame(); }, 1500);
+        }
+
+        function addLog(msg) {
+            const log = document.getElementById('log');
+            log.innerHTML = msg + "<br>" + log.innerHTML;
+        }
+
+        startNewGame();
+    </script>
+</body>
+</html>
